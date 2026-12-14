@@ -63,4 +63,42 @@ defmodule RescueMeshWeb.APITest do
     conn = request(:get, "/api/v1/nodes/#{id}", token)
     assert Jason.decode!(conn.resp_body)["ip"] == "127.0.0.1"
   end
+
+  test "filtros, exportação e retenção pela API", %{token: token} do
+    request(:post, "/api/v1/messages", token, %{content: "Ponto A reunido", priority: "critical"})
+    request(:post, "/api/v1/messages", token, %{content: "Ponto B vazio", priority: "normal"})
+
+    conn = request(:get, "/api/v1/messages?priority=critical", token)
+
+    assert [%{"content" => "Ponto A reunido", "delivered_to" => []}] =
+             Jason.decode!(conn.resp_body)["messages"]
+
+    conn = request(:get, "/api/v1/messages?q=Ponto%20B", token)
+    assert [%{"content" => "Ponto B vazio"}] = Jason.decode!(conn.resp_body)["messages"]
+    assert request(:get, "/api/v1/messages?status=banana", token).status == 400
+    assert request(:get, "/api/v1/messages?priority=banana", token).status == 400
+
+    conn = request(:get, "/api/v1/messages/export", token)
+    assert conn.status == 200
+    assert get_resp_header(conn, "content-disposition") |> hd() =~ "rescuemash-mensagens.json"
+    body = Jason.decode!(conn.resp_body)
+    assert body["count"] == 2
+    assert body["version"] == RescueMesh.version()
+
+    assert request(:post, "/api/v1/messages/purge", token, %{older_than_days: 0}).status == 400
+    assert request(:post, "/api/v1/messages/purge", token, %{}).status == 400
+    conn = request(:post, "/api/v1/messages/purge", token, %{older_than_days: 30})
+    assert Jason.decode!(conn.resp_body)["removed"] == 0
+    # as duas seguem na fila: purge nunca apaga pending
+    assert length(Jason.decode!(request(:get, "/api/v1/messages", token).resp_body)["messages"]) ==
+             2
+  end
+
+  test "status e health reportam a versão da aplicação", %{token: token} do
+    body = Jason.decode!(request(:get, "/api/v1/status", token).resp_body)
+    assert body["version"] == RescueMesh.version()
+
+    assert Jason.decode!(request(:get, "/health", "").resp_body)["version"] ==
+             RescueMesh.version()
+  end
 end

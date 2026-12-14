@@ -37,4 +37,25 @@ defmodule RescueMeshWeb.DashboardTest do
     assert render(view) =~ "&lt;script&gt;"
     refute render(view) =~ "<script>alert(1)</script>"
   end
+
+  test "filtro de confirmadas, busca e exportação no painel", %{conn: conn} do
+    alias RescueMesh.Messaging.Store
+
+    {:ok, _, :new} =
+      Store.store(
+        RescueMesh.DataCase.packet(%{"content" => "Confirmada aqui"}),
+        "delivered"
+      )
+
+    {:ok, view, html} = live(conn, "/dashboard")
+    assert html =~ "Confirmadas"
+    assert html =~ "Exportar JSON"
+    assert html =~ "Buscar no histórico"
+
+    html = view |> element("button", "Confirmadas") |> render_click()
+    assert html =~ "Confirmada aqui"
+
+    html = view |> form(".search", %{q: "inexistente"}) |> render_change()
+    refute html =~ "Confirmada aqui"
+  end
 end
