@@ -1,5 +1,36 @@
 # Changelog
 
+## [3.1.0] — 2026-12-14
+
+### Segurança
+
+- Dependências atualizadas até zerar o `mix hex.audit`: Phoenix 1.7.25 → 1.7.26
+  (EEF-CVE-2026-121807, HIGH), Phoenix LiveView 1.2.15 → 1.2.17, Bandit 1.15.0 → 1.16.0,
+  HPAX 1.1.0 → 1.1.1, Decimal 3.2.0 → 3.2.1, Plug e Exqlite acompanhando. CI passa a
+  rodar `mix hex.audit`.
+
+### Adicionado
+
+- Busca e filtros no histórico (status, prioridade e trecho do conteúdo, com escape de
+  curingas) no painel e em `GET /api/v1/messages`; filtro "Confirmadas" no painel.
+- Exportação JSON do histórico: `GET /api/v1/messages/export` e botão no painel
+  (`/export/messages.json`, sessão autenticada).
+- Retenção: `POST /api/v1/messages/purge` e botão "Limpar antigas" (30 dias) apagam
+  mensagens encerradas antigas; a fila nunca é apagada.
+- API expõe `delivered_to` e `last_attempt_at`; painel mostra recibos, "visto há Xs",
+  contador de caracteres, skip link e foco de 3px.
+
+### Corrigido
+
+- Versão hardcoded em três lugares; agora vem da especificação OTP (`RescueMesh.version/0`).
+- Painel era avisado a cada hello de descoberta; agora só em vizinho novo, mudança de
+  endereço ou expiração.
+- Fila periódica chamava o Gossip de forma síncrona (risco de timeout derrubar a fila);
+  agora é assíncrona.
+- Cache anti-replay podava a cada pacote; agora só quando passa de 1.000 nonces.
+- Histórico no mesmo segundo ordenava por UUID aleatório; agora usa a ordem de inserção.
+- `mix assets.build` falhava com `:eperm` em volumes de outro dono.
+
 ## [3.0.0] — 2026-11-26
 
 ### Corrigido

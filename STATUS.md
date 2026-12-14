@@ -1,3 +1,23 @@
+# Validação · RescueMash v3.1.0
+
+Validação realizada em 14/12/2026 com Elixir 1.18.3, Erlang/OTP 27.3.4.1 e Linux x86_64
+(toolchains oficiais pré-compiladas, mesmas versões do CI).
+
+| Verificação | Resultado |
+| --- | --- |
+| `mix hex.audit` | **Sem advisories** (antes: 6, incluindo 1 HIGH no Phoenix). |
+| Formatação | `mix format --check-formatted` aprovado. |
+| Compilação dev + prod | `mix compile --warnings-as-errors` aprovado nos dois ambientes. |
+| Testes ExUnit | **34 testes; 31 aprovados localmente**. Os 3 de UDP falham neste sandbox porque o envio UDP em loopback é bloqueado pelo ambiente (`:eperm`, reproduzido também em Python puro) — não é falha do código; o CI executa a suíte completa. |
+| Assets locais | `mix assets.build` aprovado. |
+| Release OTP | `MIX_ENV=prod mix release` concluído (em cópia fora do volume, pelo mesmo motivo de dono de arquivos). |
+| Nó real da release | Health/status/envios/busca/exportação/retenção via API e login → dashboard → exportação por sessão verificados com HTTP real; sessão registrada em `docs/assets/`. |
+| Duas releases / UDP entre nós | Não executado nesta rodada (UDP bloqueado no sandbox). Coberto pelos testes de UDP e pelo smoke de dois nós no CI. |
+| Docker | Não executado localmente; build continua no workflow. |
+| Navegador real | Não executado (sem Chromium no executor); painel verificado por LiveViewTest e pelo HTML real da release. |
+
+---
+
 # Validação · RescueMash v3.0.0
 
 Validação realizada em 26/11/2026 com Elixir 1.18.3, Erlang/OTP 27.3.4.1 e Linux x86_64.
