@@ -54,8 +54,75 @@ defmodule RescueMesh.Messaging.Store do
     )
   end
 
-  def recent(limit \\ 50),
-    do: Repo.all(from m in Message, order_by: [desc: m.inserted_at, desc: m.id], limit: ^limit)
+  @statuses ["pending", "delivered", "received", "failed"]
+  @priorities ["normal", "high", "critical"]
+
+  def statuses, do: @statuses
+  def priorities, do: @priorities
+
+  def recent(limit \\ 50), do: search(limit: limit)
+
+  @doc """
+  Histórico com filtros opcionais: `:status`, `:priority`, `:query`
+  (trecho do conteúdo, sem curingas) e `:limit`. Valores inválidos de
+  status/prioridade são ignorados aqui; a API valida antes e responde 400.
+  """
+  def search(opts \\ []) do
+    limit = Keyword.get(opts, :limit, 50)
+
+    Message
+    |> filter_status(Keyword.get(opts, :status))
+    |> filter_priority(Keyword.get(opts, :priority))
+    |> filter_query(Keyword.get(opts, :query))
+    |> order_by([m], desc: m.inserted_at, desc: fragment("rowid"))
+    |> limit(^limit)
+    |> Repo.all()
+  end
+
+  defp filter_status(query, status) when status in @statuses,
+    do: where(query, [m], m.status == ^status)
+
+  defp filter_status(query, _), do: query
+
+  defp filter_priority(query, priority) when priority in @priorities,
+    do: where(query, [m], m.priority == ^priority)
+
+  defp filter_priority(query, _), do: query
+
+  defp filter_query(query, text) when is_binary(text) and text != "" do
+    pattern = "%" <> escape_like(text) <> "%"
+    where(query, [m], fragment("? LIKE ? ESCAPE '\\'", m.content, ^pattern))
+  end
+
+  defp filter_query(query, _), do: query
+
+  defp escape_like(text) do
+    text
+    |> String.replace("\\", "\\\\")
+    |> String.replace("%", "\\%")
+    |> String.replace("_", "\\_")
+  end
+
+  @doc """
+  Apaga mensagens encerradas (confirmadas, recebidas ou sem confirmação)
+  mais antigas que `days` dias. Mensagens na fila nunca são apagadas.
+  Retorna quantas foram removidas.
+  """
+  def purge(days) when is_integer(days) and days >= 1 do
+    cutoff =
+      DateTime.utc_now() |> DateTime.add(-days * 86_400, :second) |> DateTime.truncate(:second)
+
+    {count, _} =
+      Repo.delete_all(
+        from m in Message,
+          where: m.status in ["delivered", "received", "failed"] and m.inserted_at < ^cutoff
+      )
+
+    if count > 0, do: notify()
+    {:ok, count}
+  end
+
+  def purge(_), do: {:error, :invalid_days}
 
   def counts do
     counts =

@@ -1,6 +1,6 @@
 defmodule RescueMeshWeb.DashboardLive do
   use Phoenix.LiveView
-  alias RescueMesh.{Mesh.Discovery, Mesh.Gossip, Messaging.Store}
+  alias RescueMesh.{Mesh.Discovery, Mesh.Gossip, Messaging.Message, Messaging.Store}
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -8,7 +8,8 @@ defmodule RescueMeshWeb.DashboardLive do
       :timer.send_interval(5_000, :refresh)
     end
 
-    {:ok, socket |> assign(node_id: RescueMesh.NodeId.get(), filter: "all") |> refresh()}
+    {:ok,
+     socket |> assign(node_id: RescueMesh.NodeId.get(), filter: "all", query: "") |> refresh()}
   end
 
   @impl true
@@ -37,6 +38,25 @@ defmodule RescueMeshWeb.DashboardLive do
       when status in ["all", "pending", "delivered", "received", "failed"],
       do: {:noreply, assign(socket, filter: status)}
 
+  def handle_event("search", %{"q" => query}, socket) when is_binary(query) do
+    {:noreply, socket |> assign(query: String.slice(query, 0, 200)) |> refresh()}
+  end
+
+  def handle_event("purge", _params, socket) do
+    if allowed?() do
+      {:ok, removed} = Store.purge(30)
+
+      message =
+        if removed == 0,
+          do: "Nenhuma mensagem encerrada com mais de 30 dias para apagar.",
+          else: "#{removed} mensagem(ns) encerrada(s) antiga(s) apagada(s)."
+
+      {:noreply, socket |> put_flash(:info, message) |> refresh()}
+    else
+      {:noreply, put_flash(socket, :error, "Muitas solicitações. Aguarde um minuto.")}
+    end
+  end
+
   def handle_event("retry", %{"id" => id}, socket) do
     result = if allowed?(), do: Store.retry(id), else: {:error, :rate_limited}
 
@@ -51,13 +71,33 @@ defmodule RescueMeshWeb.DashboardLive do
 
   defp allowed?, do: RescueMesh.RateLimiter.allow?(:dashboard_send, 120)
 
-  defp refresh(socket),
-    do:
-      assign(socket,
-        nodes: Discovery.public_neighbors(),
-        messages: Store.recent(),
-        counts: Store.counts()
-      )
+  defp refresh(socket) do
+    query = socket.assigns[:query] || ""
+
+    assign(socket,
+      nodes: Discovery.public_neighbors(),
+      messages: Store.search(limit: 50, query: if(query == "", do: nil, else: query)),
+      counts: Store.counts()
+    )
+  end
+
+  defp seen_ago(last_seen) do
+    seconds = max(System.system_time(:second) - last_seen, 0)
+
+    cond do
+      seconds < 2 -> "agora"
+      seconds < 60 -> "há #{seconds}s"
+      true -> "há #{div(seconds, 60)}min"
+    end
+  end
+
+  defp receipts_label(msg) do
+    case Message.receipts(msg) do
+      [] -> nil
+      [_] -> "confirmada por 1 nó"
+      list -> "confirmada por #{length(list)} nós"
+    end
+  end
 
   defp visible(messages, "all"), do: messages
   defp visible(messages, status), do: Enum.filter(messages, &(&1.status == status))
@@ -71,6 +111,7 @@ defmodule RescueMeshWeb.DashboardLive do
   @impl true
   def render(assigns) do
     ~H"""
+    <a class="skip-link" href="#messages">Pular para as mensagens</a>
     <div class="app-shell">
       <aside class="sidebar">
         <a class="brand" href="/dashboard"><span class="brand-mark">✳</span><span>RescueMash<small>LOCAL COMMUNICATION / V3</small></span></a>
@@ -86,7 +127,7 @@ defmodule RescueMeshWeb.DashboardLive do
       </aside>
       <main id="overview" class="workspace">
         <header class="topbar">
-          <span>Workspace <span class="muted">/</span> <strong>Visão geral</strong></span><span class="version">V3.0.0</span><form
+          <span>Workspace <span class="muted">/</span> <strong>Visão geral</strong></span><span class="version">V{RescueMesh.version()}</span><form
             action="/logout"
             method="post"
           >
@@ -156,6 +197,7 @@ defmodule RescueMeshWeb.DashboardLive do
                   {value, text} <- [
                     {"all", "Todas"},
                     {"pending", "Na fila"},
+                    {"delivered", "Confirmadas"},
                     {"received", "Recebidas"},
                     {"failed", "Sem confirmação"}
                   ]
@@ -166,6 +208,19 @@ defmodule RescueMeshWeb.DashboardLive do
                 aria-pressed={to_string(@filter == value)}
               >{text}</button>
             </div>
+            <form id="history-search" class="search" phx-change="search" role="search">
+              <label class="sr-only" for="search-q">Buscar no histórico</label>
+              <input
+                id="search-q"
+                type="search"
+                name="q"
+                value={@query}
+                maxlength="200"
+                placeholder="Buscar no histórico…"
+                phx-debounce="300"
+                autocomplete="off"
+              />
+            </form>
             <div :if={visible(@messages, @filter) == []} class="empty-state">
               <span class="empty-icon">↗</span><h3>Nenhuma mensagem por aqui</h3><p>
                 Envie sua primeira mensagem.<br />Ela fica salva mesmo sem vizinhos disponíveis.
@@ -184,7 +239,10 @@ defmodule RescueMeshWeb.DashboardLive do
                   )}</span><span class={"badge #{msg.status}"}>{label(msg.status)}</span>
                 </div>
                 <p>{msg.content}</p><div class="message-foot">
-                  <code>{String.slice(msg.from_node, 0, 8)} · {String.slice(msg.id, 0, 8)}</code><span>{msg.attempts} tentativa(s)</span><button
+                  <code>{String.slice(msg.from_node, 0, 8)} · {String.slice(msg.id, 0, 8)}</code><span>{msg.attempts} tentativa(s)</span><span
+                    :if={receipts_label(msg)}
+                    class="receipts"
+                  >✓ {receipts_label(msg)}</span><button
                     :if={msg.status == "failed"}
                     class="text-button"
                     phx-click="retry"
@@ -194,7 +252,15 @@ defmodule RescueMeshWeb.DashboardLive do
               </article>
             </div>
             <footer class="panel-footer">
-              Últimas 50 mensagens · histórico persistido localmente
+              <span>Últimas 50 mensagens · histórico persistido localmente</span>
+              <span class="panel-actions">
+                <a class="text-button" href="/export/messages.json" download>Exportar JSON ↓</a>
+                <button
+                  class="text-button"
+                  phx-click="purge"
+                  data-confirm="Apagar mensagens encerradas (confirmadas, recebidas ou sem confirmação) com mais de 30 dias? Mensagens na fila são mantidas."
+                >Limpar antigas</button>
+              </span>
             </footer>
           </section>
           <div class="right-column">
@@ -209,7 +275,9 @@ defmodule RescueMeshWeb.DashboardLive do
                   maxlength="2000"
                   required
                   placeholder="Escreva uma atualização para sua rede…"
-                ></textarea><div class="field-hint">Até 2.000 caracteres</div><label for="priority">Prioridade</label><select
+                ></textarea><div class="field-hint">
+                  <span id="char-count">0</span> / 2.000 caracteres
+                </div><label for="priority">Prioridade</label><select
                   name="priority"
                   id="priority"
                 ><option value="normal">Normal — atualização de rotina</option><option value="high">
@@ -229,7 +297,9 @@ defmodule RescueMeshWeb.DashboardLive do
                 <span>⌘</span><p>Buscando conexões próximas</p><small>Use a mesma chave de rede nos dispositivos da LAN.</small>
               </div><div :for={node <- @nodes} class="neighbor">
                 <span class="status-dot"></span><div>
-                  <code>{String.slice(node.node_id, 0, 8)}</code><small>{node.ip}:{node.port}</small>
+                  <code>{String.slice(node.node_id, 0, 8)}</code><small>{node.ip}:{node.port} · visto {seen_ago(
+                    node.last_seen
+                  )}</small>
                 </div><span class="badge received">Ativo</span>
               </div>
             </section>

@@ -41,7 +41,11 @@ defmodule RescueMesh.Mesh.Discovery do
         seen_at: System.monotonic_time(:millisecond)
       }
 
-      Store.notify()
+      # Hellos chegam a cada poucos segundos: só avisa o painel quando o
+      # vizinho é novo ou mudou de endereço, não a cada pacote.
+      previous = Map.get(state, id)
+      if previous == nil or previous.ip != ip or previous.port != port, do: Store.notify()
+
       {:noreply, Map.put(state, id, n)}
     else
       {:noreply, state}
@@ -59,7 +63,9 @@ defmodule RescueMesh.Mesh.Discovery do
       Application.fetch_env!(:rescue_mesh, :mesh_broadcast_interval_ms)
     )
 
-    {:noreply, prune(state)}
+    pruned = prune(state)
+    if map_size(pruned) != map_size(state), do: Store.notify()
+    {:noreply, pruned}
   end
 
   defp prune(state) do

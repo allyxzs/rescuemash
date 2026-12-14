@@ -4,7 +4,14 @@ if (window.LiveView && window.Phoenix && csrfToken) {
     params: {_csrf_token: csrfToken},
     hooks: {
       MessageComposer: {
-        mounted() { this.handleEvent("message-saved", () => this.el.reset()); }
+        mounted() {
+          const counter = document.getElementById("char-count");
+          const field = this.el.querySelector("textarea");
+          const update = () => { if (counter && field) counter.textContent = String(field.value.length); };
+          if (field) field.addEventListener("input", update);
+          this.handleEvent("message-saved", () => { this.el.reset(); update(); });
+          update();
+        }
       }
     }
   });

@@ -64,7 +64,12 @@ defmodule RescueMesh.Mesh.UDP do
   @impl true
   def handle_info({:udp, socket, ip, port, data}, state) do
     now = System.monotonic_time(:second)
-    seen = Map.reject(state.seen, fn {_nonce, time} -> now - time > 240 end)
+
+    # Podar a cada pacote custaria O(n) sempre; só poda quando o cache cresce.
+    seen =
+      if map_size(state.seen) >= 1_000,
+        do: Map.reject(state.seen, fn {_nonce, time} -> now - time > 240 end),
+        else: state.seen
 
     seen =
       case Protocol.decode(data) do

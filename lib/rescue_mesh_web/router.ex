@@ -31,12 +31,20 @@ defmodule RescueMeshWeb.Router do
     plug RescueMeshWeb.Plugs.SessionAuth
   end
 
+  pipeline :authenticated_download do
+    plug :accepts, ["json"]
+    plug :fetch_session
+    plug RescueMeshWeb.Plugs.SessionAuth
+  end
+
   scope "/api/v1", RescueMeshWeb do
     pipe_through :api
     get "/nodes", NodeController, :index
     get "/nodes/:id", NodeController, :show
     get "/messages", MessageController, :index
+    get "/messages/export", MessageController, :export
     post "/messages", MessageController, :create
+    post "/messages/purge", MessageController, :purge
     post "/messages/:id/retry", MessageController, :retry
     get "/status", StatusController, :show
   end
@@ -51,6 +59,11 @@ defmodule RescueMeshWeb.Router do
   scope "/", RescueMeshWeb do
     pipe_through [:browser, :login_limit]
     post "/login", SessionController, :create
+  end
+
+  scope "/", RescueMeshWeb do
+    pipe_through :authenticated_download
+    get "/export/messages.json", MessageController, :export
   end
 
   scope "/", RescueMeshWeb do

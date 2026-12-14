@@ -9,7 +9,7 @@ defmodule RescueMesh.Messaging.Queue do
 
   @impl true
   def handle_info(:tick, state) do
-    RescueMesh.Mesh.Gossip.retry_pending()
+    RescueMesh.Mesh.Gossip.retry_pending_async()
     schedule()
     {:noreply, state}
   end

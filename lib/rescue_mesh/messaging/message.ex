@@ -43,6 +43,30 @@ defmodule RescueMesh.Messaging.Message do
     |> unique_constraint(:id)
   end
 
+  @doc "Representação pública completa, incluindo recibos de confirmação."
+  def public_map(message) do
+    %{
+      id: message.id,
+      from_node: message.from_node,
+      content: message.content,
+      ttl: message.ttl,
+      priority: message.priority,
+      status: message.status,
+      created_at: message.created_at,
+      attempts: message.attempts,
+      last_attempt_at: message.last_attempt_at,
+      delivered_to: receipts(message)
+    }
+  end
+
+  @doc "IDs dos nós que confirmaram persistência desta mensagem."
+  def receipts(%__MODULE__{delivered_to: delivered_to}) do
+    case Jason.decode(delivered_to || "[]") do
+      {:ok, list} when is_list(list) -> Enum.filter(list, &is_binary/1)
+      _ -> []
+    end
+  end
+
   def packet(message) do
     %{
       "type" => "message",
